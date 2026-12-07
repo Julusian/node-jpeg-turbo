@@ -149,6 +149,7 @@ For efficiency reasons you may choose to encode into a preallocated `Buffer`. Wh
   - **width** Required. The width of the image.
   - **height** Required. The height of the image.
   - **subsampling** Optional. The subsampling method to use. Defaults to `jpg.SAMP_420`.
+  - **stride** Optional. The number of pixels between the start of each row in `raw`, if rows are padded. Must be at least `width`. Defaults to `width`.
   - **quality** Optional. The desired JPG quality. Defaults to 80.
 - **Returns** An `Object` with the following properties:
   - **data** The encoded image as a `Buffer`. Note that the buffer may actually be a slice of the preallocated `Buffer`, if given. _**Be careful not to reuse the preallocated buffer before you've finished processing the encoded image, as it may corrupt the image.**_
@@ -176,11 +177,14 @@ See `jpg.bufferSize()` for an example of preallocated `Buffer` usage.
 
 Decompresses (i.e. decodes) the JPG image into raw pixel data.
 
+Warnings from libjpeg-turbo, such as a truncated or slightly corrupt image, are treated as errors.
+
 - **image** is a `Buffer` with the JPG image data.
 - **out** is an optional preallocated `Buffer` for the decoded image. The size of the buffer is checked, and should be at least `width * height * bytes_per_pixel` or larger. If not given, one is created for you. The only benefit of providing the `Buffer` yourself is that you can reuse the same buffer between multiple `jpg.decompressSync()` calls. Note that this can lead to issues with concurrency. See `jpg.compressSync()` for related discussion.
 - **options** is an Object with the following properties:
   - **format** Required. The desired format of the `raw` pixel data (e.g. `jpg.FORMAT_RGBA`).
   - **scale** Optional. Decode straight to a scaled size (e.g. `{ num: 1, denom: 4 }`). Must be a multiple of 1/8, from 1/8 to 2.
+  - **maxPixels** Optional. The largest image (`width * height`) that will be decoded, to protect against small files that claim huge dimensions and would otherwise allocate gigabytes of memory. This applies to both the size of the JPEG and the size of the (possibly scaled) output. Defaults to 268402689 (16383 x 16383). Set to `0` to disable the limit.
   - **out** _Deprecated._ Use the `out` argument instead.
 - **Returns** An `Object` with the following properties:
   - **data** A `Buffer` with the raw pixel data.
@@ -202,6 +206,12 @@ var options = {
 
 var decoded = jpg.decompressSync(image, options);
 ```
+
+### `jpg.compress(raw[, out], options)` and `jpg.decompress(image[, out], options)` → `Promise`
+
+Async versions of `jpg.compressSync()` and `jpg.decompressSync()`, which run on the libuv threadpool. They accept the same arguments, and always report errors by rejecting the returned `Promise`.
+
+The buffers you pass in are used directly from the worker thread, without being copied. To make that safe, their `ArrayBuffer`s are marked with [`markAsUntransferable()`](https://nodejs.org/api/worker_threads.html#worker_threadsmarkasuntransferableobject), so they can no longer be detached by `transfer()`, `postMessage()` or `structuredClone()`. This is permanent, as node provides no way to undo it. (Most small `Buffer`s are slices of node's internal pool, which is already marked this way.) Buffers backed by a resizable `ArrayBuffer` are rejected, as they could be shrunk while in use.
 
 ## Thanks
 

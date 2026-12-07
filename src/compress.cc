@@ -1,64 +1,48 @@
 #include "compress.h"
 
+#include <climits>
+
 struct CompressProps
 {
-  unsigned char *srcData;
   uint32_t format;
   uint32_t width;
-  uint32_t stride;
   uint32_t height;
+  int pitch;
   uint32_t subsampling;
   int quality;
-  int bpp;
-  int flags;
-  unsigned long resSize;
-  unsigned char *resData;
 };
 
-std::string DoCompress(CompressProps &props)
+// Compress into *dst, which is *dstSize bytes long. libjpeg-turbo will fail rather than write past the end of it.
+std::string DoCompress(const CompressProps &props, const unsigned char *src, unsigned char **dst, size_t *dstSize)
 {
-  tjhandle handle = tjInitCompress();
-  if (handle == nullptr)
+  TjHandle handle(tj3Init(TJINIT_COMPRESS));
+  if (!handle)
   {
-    return tjGetErrorStr();
+    return TjErrorString(nullptr);
+  }
+  tjhandle h = handle.get();
+
+  if (tj3Set(h, TJPARAM_SUBSAMP, props.subsampling) != 0 ||
+      tj3Set(h, TJPARAM_QUALITY, props.quality) != 0 ||
+      tj3Set(h, TJPARAM_FASTDCT, 1) != 0 ||
+      tj3Set(h, TJPARAM_NOREALLOC, 1) != 0)
+  {
+    return TjErrorString(h);
   }
 
-  int err = tjCompress2(handle,
-                        props.srcData,
-                        props.width,
-                        props.stride * props.bpp,
-                        props.height,
-                        props.format,
-                        &props.resData,
-                        &props.resSize,
-                        props.subsampling,
-                        props.quality,
-                        props.flags);
-  if (err != 0)
+  if (tj3Compress8(h, src, props.width, props.pitch, props.height, props.format, dst, dstSize) != 0)
   {
-    tjDestroy(handle);
-    return tjGetErrorStr();
-  }
-
-  err = tjDestroy(handle);
-  if (err != 0)
-  {
-    return tjGetErrorStr();
-  }
-
-  if (props.resData == nullptr)
-  {
-    return "No output data";
+    return TjErrorString(h);
   }
 
   return "";
 }
 
-Napi::Object CompressResult(const Napi::Env &env, const Napi::Buffer<unsigned char> dstBuffer, const CompressProps &props)
+Napi::Object CompressResult(const Napi::Env &env, const Napi::Buffer<unsigned char> dstBuffer, size_t size)
 {
   Napi::Object res = Napi::Object::New(env);
   res.Set("data", dstBuffer);
-  res.Set("size", props.resSize);
+  res.Set("size", static_cast<double>(size));
 
   return res;
 }
@@ -66,15 +50,20 @@ Napi::Object CompressResult(const Napi::Env &env, const Napi::Buffer<unsigned ch
 class CompressWorker : public Napi::AsyncWorker
 {
 public:
+  // The buffers are used directly from the worker thread. The JS wrapper marks them as untransferable first, so that
+  // they can't be detached (freeing the memory) while the worker is running.
   CompressWorker(
       Napi::Env &env,
       Napi::Buffer<unsigned char> &srcBuffer,
       Napi::Buffer<unsigned char> &dstBuffer,
-      CompressProps &props)
+      const CompressProps &props)
       : AsyncWorker(env),
         deferred(Napi::Promise::Deferred::New(env)),
         srcBuffer(Napi::Reference<Napi::Buffer<unsigned char>>::New(srcBuffer, 1)),
         dstBuffer(Napi::Reference<Napi::Buffer<unsigned char>>::New(dstBuffer, 1)),
+        srcData(srcBuffer.Data()),
+        resData(dstBuffer.Data()),
+        resSize(dstBuffer.Length()),
         props(props)
   {
   }
@@ -85,21 +74,21 @@ public:
     this->dstBuffer.Reset();
   }
 
-  void Execute()
+  void Execute() override
   {
-    std::string err = DoCompress(this->props);
+    std::string err = DoCompress(this->props, this->srcData, &this->resData, &this->resSize);
     if (!err.empty())
     {
       SetError(err);
     }
   }
 
-  void OnOK()
+  void OnOK() override
   {
-    deferred.Resolve(CompressResult(Env(), this->dstBuffer.Value(), this->props));
+    deferred.Resolve(CompressResult(Env(), this->dstBuffer.Value(), this->resSize));
   }
 
-  void OnError(Napi::Error const &error)
+  void OnError(Napi::Error const &error) override
   {
     deferred.Reject(error.Value());
   }
@@ -113,6 +102,9 @@ private:
   Napi::Promise::Deferred deferred;
   Napi::Reference<Napi::Buffer<unsigned char>> srcBuffer;
   Napi::Reference<Napi::Buffer<unsigned char>> dstBuffer;
+  const unsigned char *srcData;
+  unsigned char *resData;
+  size_t resSize;
   CompressProps props;
 };
 
@@ -163,7 +155,6 @@ Napi::Value CompressInner(const Napi::CallbackInfo &info, bool async)
   }
 
   CompressProps props = {};
-  props.srcData = srcBuffer.Data();
   props.width = parsedOptions.width;
   props.height = parsedOptions.height;
   props.subsampling = parsedOptions.subsampling;
@@ -176,43 +167,28 @@ Napi::Value CompressInner(const Napi::CallbackInfo &info, bool async)
   }
   props.format = tmpFormat.As<Napi::Number>().Uint32Value();
 
-  // Figure out bpp from format (needed to calculate output buffer size)
-  props.bpp = 0;
-  switch (props.format)
+  int bpp = BytesPerPixel(props.format);
+  if (bpp == 0)
   {
-  case TJPF_GRAY:
-    props.bpp = 1;
-    break;
-  case TJPF_RGB:
-  case TJPF_BGR:
-    props.bpp = 3;
-    break;
-  case TJPF_RGBX:
-  case TJPF_BGRX:
-  case TJPF_XRGB:
-  case TJPF_XBGR:
-  case TJPF_RGBA:
-  case TJPF_BGRA:
-  case TJPF_ABGR:
-  case TJPF_ARGB:
-    props.bpp = 4;
-    break;
-  default:
     Napi::TypeError::New(env, "Invalid input format").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  props.stride = parsedOptions.width;
+  // Stride is in pixels. It must be at least the width, as libjpeg-turbo reads a full width of pixels from each row
+  uint32_t stride = props.width;
   Napi::Value tmpStride = options.Get("stride");
   if (!tmpStride.IsUndefined())
   {
-    if (!tmpStride.IsNumber())
+    double dblStride = tmpStride.IsNumber() ? tmpStride.As<Napi::Number>().DoubleValue() : -1;
+    // Written so that NaN fails the check
+    if (!(dblStride >= props.width && dblStride <= INT_MAX / bpp))
     {
       Napi::TypeError::New(env, "Invalid stride").ThrowAsJavaScriptException();
       return env.Null();
     }
-    props.stride = tmpStride.As<Napi::Number>().Uint32Value();
+    stride = static_cast<uint32_t>(dblStride);
   }
+  props.pitch = static_cast<int>(stride) * bpp;
 
   props.quality = NJT_DEFAULT_QUALITY;
   Napi::Value tmpQuality = options.Get("quality");
@@ -223,7 +199,7 @@ Napi::Value CompressInner(const Napi::CallbackInfo &info, bool async)
       Napi::TypeError::New(env, "Invalid quality").ThrowAsJavaScriptException();
       return env.Null();
     }
-    props.quality = tmpQuality.As<Napi::Number>().Uint32Value();
+    props.quality = tmpQuality.As<Napi::Number>().Int32Value();
   }
   if (props.quality <= 0 || props.quality > 100)
   {
@@ -231,44 +207,51 @@ Napi::Value CompressInner(const Napi::CallbackInfo &info, bool async)
     return env.Null();
   }
 
-  if (srcBuffer.Length() < static_cast<size_t>(props.stride) * props.height * props.bpp)
+  // The last row only needs to be width long, not stride. 64bit maths so that this can't overflow on 32bit
+  uint64_t srcLength = (static_cast<uint64_t>(props.height - 1) * stride + props.width) * bpp;
+  if (srcBuffer.Length() < srcLength)
   {
     Napi::TypeError::New(env, "Source data is not long enough").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  uint32_t dstLength = tjBufSize(props.width, props.height, props.subsampling);
+  // This is 0 if it does not fit in a size_t (only possible on 32bit)
+  size_t dstLength = tj3JPEGBufSize(props.width, props.height, props.subsampling);
+  if (dstLength == 0)
+  {
+    Napi::RangeError::New(env, "Image too large").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
   if (dstBuffer.IsEmpty())
   {
     dstBuffer = Napi::Buffer<unsigned char>::New(env, dstLength);
   }
-
-  if (dstLength > dstBuffer.Length())
+  else if (dstBuffer.Length() < dstLength)
   {
     Napi::TypeError::New(env, "Insufficient output buffer").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  props.flags = TJFLAG_FASTDCT | TJFLAG_NOREALLOC;
-  props.resSize = dstBuffer.Length();
-  props.resData = dstBuffer.Data();
-
   if (async)
   {
     CompressWorker *wk = new CompressWorker(env, srcBuffer, dstBuffer, props);
+    Napi::Promise promise = wk->GetPromise();
     wk->Queue();
-    return wk->GetPromise();
+    return promise;
   }
   else
   {
-    std::string errStr = DoCompress(props);
+    unsigned char *resData = dstBuffer.Data();
+    size_t resSize = dstBuffer.Length();
+    std::string errStr = DoCompress(props, srcBuffer.Data(), &resData, &resSize);
     if (!errStr.empty())
     {
       Napi::TypeError::New(env, errStr).ThrowAsJavaScriptException();
       return env.Null();
     }
 
-    return CompressResult(env, dstBuffer, props);
+    return CompressResult(env, dstBuffer, resSize);
   }
 }
 

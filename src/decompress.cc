@@ -1,45 +1,32 @@
-#include <cmath>
+#include "decompress.h"
 
-#include "compress.h"
+#include <cmath>
+#include <cstdint>
 
 struct DecompressProps
 {
-  tjhandle handle;
-  unsigned char *srcData;
-  uint32_t srcLength;
   uint32_t format;
-  int bpp;
-  int resWidth;
-  int resHeight;
-  unsigned long resSize;
-  unsigned char *resData;
+  int width;
+  int height;
+  size_t size;
 };
 
-std::string DoDecompress(DecompressProps &props)
+std::string DoDecompress(tjhandle handle, const unsigned char *src, size_t srcLength, unsigned char *dst, uint32_t format)
 {
-
-  int err = tjDecompress2(props.handle, props.srcData, props.srcLength, props.resData, props.resWidth, 0, props.resHeight, props.format, TJFLAG_FASTDCT);
-  if (err != 0)
+  if (tj3Decompress8(handle, src, srcLength, dst, 0, format) != 0)
   {
-    tjDestroy(props.handle);
-    return tjGetErrorStr();
-  }
-
-  err = tjDestroy(props.handle);
-  if (err != 0)
-  {
-    return tjGetErrorStr();
+    return TjErrorString(handle);
   }
 
   return "";
 }
 
-bool IsPositiveUint32(double value)
+static bool IsPositiveUint32(double value)
 {
   return value >= 1 && value <= UINT32_MAX && value == std::floor(value);
 }
 
-bool ParseScalingFactor(const Napi::Value &value, tjscalingfactor &scale)
+static bool ParseScalingFactor(const Napi::Value &value, tjscalingfactor &scale)
 {
   if (!value.IsObject())
   {
@@ -64,8 +51,8 @@ bool ParseScalingFactor(const Napi::Value &value, tjscalingfactor &scale)
   uint64_t d = static_cast<uint64_t>(dd);
 
   int count = 0;
-  tjscalingfactor *factors = tjGetScalingFactors(&count);
-  for (int i = 0; i < count; i++)
+  tjscalingfactor *factors = tj3GetScalingFactors(&count);
+  for (int i = 0; factors != nullptr && i < count; i++)
   {
     if (n * factors[i].denom == d * factors[i].num)
     {
@@ -80,9 +67,9 @@ Napi::Object DecompressResult(const Napi::Env &env, const Napi::Buffer<unsigned 
 {
   Napi::Object res = Napi::Object::New(env);
   res.Set("data", dstBuffer);
-  res.Set("size", props.resSize);
-  res.Set("width", props.resWidth);
-  res.Set("height", props.resHeight);
+  res.Set("size", static_cast<double>(props.size));
+  res.Set("width", props.width);
+  res.Set("height", props.height);
   res.Set("format", props.format);
 
   return res;
@@ -91,15 +78,22 @@ Napi::Object DecompressResult(const Napi::Env &env, const Napi::Buffer<unsigned 
 class DecompressWorker : public Napi::AsyncWorker
 {
 public:
+  // The buffers are used directly from the worker thread. The JS wrapper marks them as untransferable first, so that
+  // they can't be detached (freeing the memory) while the worker is running.
   DecompressWorker(
       Napi::Env &env,
+      TjHandle handle,
       Napi::Buffer<unsigned char> &srcBuffer,
       Napi::Buffer<unsigned char> &dstBuffer,
-      DecompressProps &props)
+      const DecompressProps &props)
       : AsyncWorker(env),
         deferred(Napi::Promise::Deferred::New(env)),
+        handle(std::move(handle)),
         srcBuffer(Napi::Reference<Napi::Buffer<unsigned char>>::New(srcBuffer, 1)),
         dstBuffer(Napi::Reference<Napi::Buffer<unsigned char>>::New(dstBuffer, 1)),
+        srcData(srcBuffer.Data()),
+        srcLength(srcBuffer.Length()),
+        dstData(dstBuffer.Data()),
         props(props)
   {
   }
@@ -110,21 +104,22 @@ public:
     this->dstBuffer.Reset();
   }
 
-  void Execute()
+  void Execute() override
   {
-    std::string err = DoDecompress(this->props);
+    std::string err = DoDecompress(this->handle.get(), this->srcData, this->srcLength, this->dstData, this->props.format);
+    this->handle.reset();
     if (!err.empty())
     {
       SetError(err);
     }
   }
 
-  void OnOK()
+  void OnOK() override
   {
     deferred.Resolve(DecompressResult(Env(), this->dstBuffer.Value(), this->props));
   }
 
-  void OnError(Napi::Error const &error)
+  void OnError(Napi::Error const &error) override
   {
     deferred.Reject(error.Value());
   }
@@ -136,8 +131,12 @@ public:
 
 private:
   Napi::Promise::Deferred deferred;
+  TjHandle handle;
   Napi::Reference<Napi::Buffer<unsigned char>> srcBuffer;
   Napi::Reference<Napi::Buffer<unsigned char>> dstBuffer;
+  const unsigned char *srcData;
+  size_t srcLength;
+  unsigned char *dstData;
   DecompressProps props;
 };
 
@@ -175,10 +174,8 @@ Napi::Value DecompressInner(const Napi::CallbackInfo &info, bool async)
   }
 
   DecompressProps props = {};
-  props.srcData = srcBuffer.Data();
-  props.srcLength = srcBuffer.Length();
-
-  tjscalingfactor scale = {1, 1};
+  double maxPixels = NJT_DEFAULT_MAX_PIXELS;
+  tjscalingfactor scale = TJUNSCALED;
 
   if (info.Length() >= offset + 2)
   {
@@ -206,80 +203,106 @@ Napi::Value DecompressInner(const Napi::CallbackInfo &info, bool async)
         return env.Null();
       }
     }
+
+    Napi::Value tmpMaxPixels = options.Get("maxPixels");
+    if (!tmpMaxPixels.IsUndefined())
+    {
+      maxPixels = tmpMaxPixels.IsNumber() ? tmpMaxPixels.As<Napi::Number>().DoubleValue() : -1;
+      // Written so that NaN fails the check
+      if (!(maxPixels >= 0))
+      {
+        Napi::TypeError::New(env, "Invalid maxPixels").ThrowAsJavaScriptException();
+        return env.Null();
+      }
+    }
   }
 
-  // Figure out bpp from format (needed to calculate output buffer size)
-  props.bpp = 0;
-  switch (props.format)
+  int bpp = BytesPerPixel(props.format);
+  if (bpp == 0)
   {
-  case TJPF_GRAY:
-    props.bpp = 1;
-    break;
-  case TJPF_RGB:
-  case TJPF_BGR:
-    props.bpp = 3;
-    break;
-  case TJPF_RGBX:
-  case TJPF_BGRX:
-  case TJPF_XRGB:
-  case TJPF_XBGR:
-  case TJPF_RGBA:
-  case TJPF_BGRA:
-  case TJPF_ABGR:
-  case TJPF_ARGB:
-    props.bpp = 4;
-    break;
-  default:
     Napi::TypeError::New(env, "Invalid output format").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  tjhandle handle = tjInitDecompress();
-  if (handle == nullptr)
+  const unsigned char *srcData = srcBuffer.Data();
+  size_t srcLength = srcBuffer.Length();
+
+  TjHandle handle(tj3Init(TJINIT_DECOMPRESS));
+  if (!handle)
   {
-    Napi::TypeError::New(env, tjGetErrorStr()).ThrowAsJavaScriptException();
+    Napi::TypeError::New(env, TjErrorString(nullptr)).ThrowAsJavaScriptException();
+    return env.Null();
+  }
+  tjhandle h = handle.get();
+
+  if (tj3Set(h, TJPARAM_FASTDCT, 1) != 0 ||
+      tj3Set(h, TJPARAM_SCANLIMIT, NJT_SCAN_LIMIT) != 0 ||
+      tj3DecompressHeader(h, srcData, srcLength) != 0)
+  {
+    Napi::TypeError::New(env, TjErrorString(h)).ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  props.handle = handle;
-
-  int err = tjDecompressHeader(handle, props.srcData, props.srcLength, &props.resWidth, &props.resHeight);
-  if (err != 0)
+  int jpegWidth = tj3Get(h, TJPARAM_JPEGWIDTH);
+  int jpegHeight = tj3Get(h, TJPARAM_JPEGHEIGHT);
+  if (jpegWidth <= 0 || jpegHeight <= 0)
   {
-    Napi::TypeError::New(env, tjGetErrorStr2(handle)).ThrowAsJavaScriptException();
-    tjDestroy(handle);
+    Napi::TypeError::New(env, "Invalid image dimensions").ThrowAsJavaScriptException();
     return env.Null();
   }
 
-  props.resWidth = TJSCALED(props.resWidth, scale);
-  props.resHeight = TJSCALED(props.resHeight, scale);
+  if (tj3SetScalingFactor(h, scale) != 0)
+  {
+    Napi::TypeError::New(env, TjErrorString(h)).ThrowAsJavaScriptException();
+    return env.Null();
+  }
+  props.width = TJSCALED(jpegWidth, scale);
+  props.height = TJSCALED(jpegHeight, scale);
 
-  auto targetSize = static_cast<size_t>(props.resWidth) * props.resHeight * props.bpp;
+  // Check both, as the work done depends on the size of the JPEG, and the memory used on the size of the output
+  uint64_t jpegPixels = static_cast<uint64_t>(jpegWidth) * static_cast<uint64_t>(jpegHeight);
+  uint64_t pixels = static_cast<uint64_t>(props.width) * static_cast<uint64_t>(props.height);
+  if (maxPixels != 0 && static_cast<double>(jpegPixels > pixels ? jpegPixels : pixels) > maxPixels)
+  {
+    std::string msg = "Image dimensions " + std::to_string(jpegWidth) + "x" + std::to_string(jpegHeight);
+    if (props.width != jpegWidth || props.height != jpegHeight)
+    {
+      msg += " (scaled to " + std::to_string(props.width) + "x" + std::to_string(props.height) + ")";
+    }
+    msg += " exceed maxPixels";
+    Napi::RangeError::New(env, msg).ThrowAsJavaScriptException();
+    return env.Null();
+  }
+
+  // 64bit maths, so that this can't overflow on 32bit
+  uint64_t targetSize = pixels * bpp;
+  if (targetSize > SIZE_MAX)
+  {
+    Napi::RangeError::New(env, "Image too large").ThrowAsJavaScriptException();
+    return env.Null();
+  }
+  props.size = static_cast<size_t>(targetSize);
+
   if (dstBuffer.IsEmpty())
   {
-    dstBuffer = Napi::Buffer<unsigned char>::New(env, targetSize);
+    dstBuffer = Napi::Buffer<unsigned char>::New(env, props.size);
   }
-
-  props.resSize = targetSize;
-  props.resData = dstBuffer.Data();
-
-  if (targetSize > dstBuffer.Length())
+  else if (dstBuffer.Length() < props.size)
   {
-    tjDestroy(handle);
-
     Napi::TypeError::New(env, "Insufficient output buffer").ThrowAsJavaScriptException();
     return env.Null();
   }
 
   if (async)
   {
-    DecompressWorker *wk = new DecompressWorker(env, srcBuffer, dstBuffer, props);
+    DecompressWorker *wk = new DecompressWorker(env, std::move(handle), srcBuffer, dstBuffer, props);
+    Napi::Promise promise = wk->GetPromise();
     wk->Queue();
-    return wk->GetPromise();
+    return promise;
   }
   else
   {
-    std::string errStr = DoDecompress(props);
+    std::string errStr = DoDecompress(h, srcData, srcLength, dstBuffer.Data(), props.format);
     if (!errStr.empty())
     {
       Napi::TypeError::New(env, errStr).ThrowAsJavaScriptException();
@@ -288,7 +311,6 @@ Napi::Value DecompressInner(const Napi::CallbackInfo &info, bool async)
 
     return DecompressResult(env, dstBuffer, props);
   }
-  return env.Null();
 }
 
 Napi::Value DecompressAsync(const Napi::CallbackInfo &info)

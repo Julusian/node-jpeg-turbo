@@ -46,14 +46,14 @@ describe("compress", () => {
         height: 10,
         format: FORMAT_BGR
       })
-    , /Source data is not long enough/);
+    , /Invalid width/);
     assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: -1,
         format: FORMAT_BGR
       })
-    , /Source data is not long enough/);
+    , /Invalid height/);
 
     // Format
     assert.throws(() =>
@@ -127,7 +127,7 @@ describe("compress", () => {
         format: FORMAT_BGR,
         stride: -1
       })
-    , /Source data is not long enough/)
+    , /Invalid stride/);
     compressSync(Buffer.alloc(100 * 10 * 3), {
       width: 10,
       height: 10,
@@ -193,7 +193,7 @@ describe("compress", () => {
         height: 10,
         format: FORMAT_BGRA
       })
-    , /Source data is not long enough/);
+    , /Invalid width/);
   });
 
   test("check compressSync dest buffer length", () => {

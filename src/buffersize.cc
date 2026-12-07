@@ -24,9 +24,13 @@ Napi::Value BufferSize(const Napi::CallbackInfo &info)
     return env.Null();
   }
 
-  // Finally, calculate the buffer size
-  uint32_t dstLength = tjBufSize(parsedOptions.width, parsedOptions.height, parsedOptions.subsampling);
-  Napi::Number result = Napi::Number::New(env, dstLength);
+  // Finally, calculate the buffer size. This is 0 if it does not fit in a size_t (only possible on 32bit)
+  size_t dstLength = tj3JPEGBufSize(parsedOptions.width, parsedOptions.height, parsedOptions.subsampling);
+  if (dstLength == 0)
+  {
+    Napi::RangeError::New(env, "Image too large").ThrowAsJavaScriptException();
+    return env.Null();
+  }
 
-  return result;
+  return Napi::Number::New(env, static_cast<double>(dstLength));
 }

@@ -45,6 +45,12 @@ export function compress(
 export interface DecodeOptions {
   format: Format;
   scale?: { num: number; denom: number };
+  /**
+   * The largest image (width * height) that will be decoded, to protect against decompression bombs.
+   * This applies to both the size of the JPEG and the size of the (possibly scaled) output.
+   * Defaults to 268402689 (16383 x 16383). Set to 0 to disable the limit.
+   */
+  maxPixels?: number;
 }
 
 export interface DecompressReturn {

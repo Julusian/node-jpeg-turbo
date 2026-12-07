@@ -4,6 +4,9 @@ const { bufferSize, SAMP_420, SAMP_GRAY, SAMP_444 } = require("..");
 
 describe("buffersize", () => {
   test("check options", () => {
+    for (const [width, height, msg] of [[0, 10, /Invalid width/], [10, 0, /Invalid height/], [-1, 10, /Invalid width/], [10, -1, /Invalid height/], [65501, 10, /Invalid width/], [10, 65501, /Invalid height/], [NaN, 10, /Invalid width/]]) {
+      assert.throws(() => bufferSize({ width, height }), msg);
+    }
     assert.throws(() => bufferSize(), /Not enough arguments/);
     assert.throws(() => bufferSize(null), /Invalid options/);
     assert.throws(() => bufferSize(1), /Invalid options/);
@@ -39,25 +42,12 @@ describe("buffersize", () => {
     assert.ok(size1 > 100);
     assert.ok(size1 < 10000);
 
-    const size2 = bufferSize({
-      width: 0,
-      height: 0
-    });
-    assert.deepStrictEqual(size2, Math.pow(2, 32) - 1);
-
     const size3 = bufferSize({
       width: 1000,
       height: 500
     });
     assert.ok(size3 > 100000);
-    assert.ok(size3 < 4000000);
-
-    const size4 = bufferSize({
-      width: 0,
-      height: -1
-    });
-    assert.deepStrictEqual(size4, Math.pow(2, 32) - 1);
-  });
+    assert.ok(size3 < 4000000);  });
 
   test("check options: subsampling", () => {
     assert.throws(() =>
