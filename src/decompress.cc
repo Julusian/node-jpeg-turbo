@@ -246,9 +246,8 @@ Napi::Value DecompressInner(const Napi::CallbackInfo &info, bool async)
   int err = tjDecompressHeader(handle, props.srcData, props.srcLength, &props.resWidth, &props.resHeight);
   if (err != 0)
   {
+    Napi::TypeError::New(env, tjGetErrorStr2(handle)).ThrowAsJavaScriptException();
     tjDestroy(handle);
-
-    Napi::TypeError::New(env, tjGetErrorStr()).ThrowAsJavaScriptException();
     return env.Null();
   }
 
