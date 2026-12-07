@@ -16,10 +16,10 @@ module.exports.compressSync = function (buffer, optionalOutBuffer, options) {
 };
 
 // Convenience wrapper for Buffer slicing.
-module.exports.compress = function (a, b, c) {
-  return binding.compress(a, b, c).then((out) => {
-    return out.data.slice(0, out.size);
-  });
+// async so that validation errors reject rather than throw synchronously.
+module.exports.compress = async function (a, b, c) {
+  const out = await binding.compress(a, b, c);
+  return out.data.slice(0, out.size);
 };
 
 // Convenience wrapper for Buffer slicing.
@@ -30,9 +30,9 @@ module.exports.decompressSync = function (buffer, optionalOutBuffer, options) {
 };
 
 // Convenience wrapper for Buffer slicing.
-module.exports.decompress = function (a, b, c) {
-  return binding.decompress(a, b, c).then((out) => {
-    out.data = out.data.slice(0, out.size);
-    return out;
-  });
+// async so that validation errors reject rather than throw synchronously.
+module.exports.decompress = async function (a, b, c) {
+  const out = await binding.decompress(a, b, c);
+  out.data = out.data.slice(0, out.size);
+  return out;
 };

@@ -58,15 +58,21 @@ describe("decompress", () => {
     assert.throws(() => decompressSync(sampleJpeg1, Buffer.alloc(sampleJpeg1Pixels * 3), options), /Insufficient output buffer/);
   });
 
-  test("check libjpeg errors throw", () => {
+  test("check libjpeg errors throw", async () => {
     const source = Buffer.alloc(800);
     const options = {
       format: FORMAT_GRAY
     };
-    // Header parsing happens before the async work is queued, so both variants throw synchronously
     const hasRealMessage = (e) => e instanceof TypeError && e.message !== "No error";
     assert.throws(() => decompressSync(source, options), hasRealMessage);
-    assert.throws(() => decompress(source, options), hasRealMessage);
+    await assert.rejects(decompress(source, options), hasRealMessage);
+  });
+
+  test("check decompress rejects rather than throwing", async () => {
+    await assert.rejects(decompress(), /Invalid source buffer/);
+    await assert.rejects(decompress(null, { format: FORMAT_BGR }), /Invalid source buffer/);
+    await assert.rejects(decompress(sampleJpeg1, { format: -1 }), /Invalid output format/);
+    await assert.rejects(decompress(sampleJpeg1, Buffer.alloc(10), { format: FORMAT_BGR }), /Insufficient output buffer/);
   });
 
   test("check result length", async () => {

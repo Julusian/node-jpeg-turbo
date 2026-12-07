@@ -221,6 +221,14 @@ describe("compress", () => {
     await assert.rejects(compress(source, options));
   });
 
+  test("check compress rejects rather than throwing", async () => {
+    const okOptions = { width: 10, height: 10, format: FORMAT_BGR };
+    await assert.rejects(compress(), /Invalid source buffer/);
+    await assert.rejects(compress(Buffer.alloc(300), {}), /Invalid width/);
+    await assert.rejects(compress(Buffer.alloc(299), okOptions), /Source data is not long enough/);
+    await assert.rejects(compress(Buffer.alloc(300), Buffer.alloc(10), okOptions), /Insufficient output buffer/);
+  });
+
   test("check result length", async () => {
     const source = Buffer.alloc(800);
     const dest = Buffer.alloc(10000);
