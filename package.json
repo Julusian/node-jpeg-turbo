@@ -30,11 +30,10 @@
     "install": "pkg-prebuilds-verify ./binding-options.js || node ./scripts/build-from-source.js",
     "build": "cmake-js build --target jpeg-turbo",
     "rebuild": "cmake-js rebuild --target jpeg-turbo",
-    "test": "jest"
+    "test": "node --test \"tests/*.spec.js\""
   },
   "devDependencies": {
-    "cmake-js": "^9.0.0",
-    "jest": "^30.5.2"
+    "cmake-js": "^9.0.0"
   },
   "files": [
     "/prebuilds",

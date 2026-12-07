@@ -1,3 +1,5 @@
+const { describe, test } = require("node:test");
+const assert = require("node:assert/strict");
 const { compressSync, compress, bufferSize, SAMP_444, FORMAT_BGR, FORMAT_BGRA, FORMAT_GRAY } = require("..");
 
 
@@ -13,18 +15,18 @@ describe("compress", () => {
     compressSync(tmpBuffer, okOptions);
     compressSync(tmpBuffer, Buffer.alloc(90000), okOptions);
 
-    expect(() => compressSync()).toThrow('Invalid source buffer');
-    expect(() => compressSync(null, okOptions)).toThrow('Invalid source buffer');
-    expect(() => compressSync(undefined, okOptions)).toThrow('Invalid source buffer');
-    expect(() => compressSync({}, okOptions)).toThrow('Invalid source buffer');
+    assert.throws(() => compressSync(), /Invalid source buffer/);
+    assert.throws(() => compressSync(null, okOptions), /Invalid source buffer/);
+    assert.throws(() => compressSync(undefined, okOptions), /Invalid source buffer/);
+    assert.throws(() => compressSync({}, okOptions), /Invalid source buffer/);
 
-    expect(() => compressSync(tmpBuffer, undefined)).toThrow('Invalid options');
-    expect(() => compressSync(tmpBuffer, null)).toThrow('Invalid options');
-    expect(() => compressSync(tmpBuffer, {})).toThrow('Invalid width');
+    assert.throws(() => compressSync(tmpBuffer, undefined), /Invalid options/);
+    assert.throws(() => compressSync(tmpBuffer, null), /Invalid options/);
+    assert.throws(() => compressSync(tmpBuffer, {}), /Invalid width/);
 
-    expect(() => compressSync(tmpBuffer, undefined, okOptions)).toThrow('Invalid options');
-    expect(() => compressSync(tmpBuffer, null, okOptions)).toThrow('Invalid options');
-    expect(() => compressSync(tmpBuffer, {}, okOptions)).toThrow('Invalid width');
+    assert.throws(() => compressSync(tmpBuffer, undefined, okOptions), /Invalid options/);
+    assert.throws(() => compressSync(tmpBuffer, null, okOptions), /Invalid options/);
+    assert.throws(() => compressSync(tmpBuffer, {}, okOptions), /Invalid width/);
   });
 
   test("check compressSync options", () => {
@@ -38,54 +40,54 @@ describe("compress", () => {
     compressSync(tmpBuffer, okOptions);
 
     // Width & Height
-    expect(() =>
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: -1,
         height: 10,
         format: FORMAT_BGR
       })
-    ).toThrow('Source data is not long enough');
-    expect(() =>
+    , /Source data is not long enough/);
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: -1,
         format: FORMAT_BGR
       })
-    ).toThrow('Source data is not long enough');
+    , /Source data is not long enough/);
 
     // Format
-    expect(() =>
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: 10,
         format: -1
       })
-    ).toThrow('Invalid input format');
-    expect(() =>
+    , /Invalid input format/);
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: 10,
         format: 50
       })
-    ).toThrow('Invalid input format');
+    , /Invalid input format/);
 
     // Quality
-    expect(() =>
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: 10,
         format: FORMAT_BGR,
         quality: 101
       })
-    ).toThrow('Invalid quality');
-    expect(() =>
+    , /Invalid quality/);
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: 10,
         format: FORMAT_BGR,
         quality: -1
       })
-    ).toThrow('Invalid quality');
+    , /Invalid quality/);
     compressSync(tmpBuffer, {
       width: 10,
       height: 10,
@@ -94,22 +96,22 @@ describe("compress", () => {
     });
 
     // Subsampling
-    expect(() =>
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: 10,
         format: FORMAT_BGR,
         subsampling: -1
       })
-    ).toThrow('Invalid subsampling');
-    expect(() =>
+    , /Invalid subsampling/);
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: 10,
         format: FORMAT_BGR,
         subsampling: 10
       })
-    ).toThrow('Invalid subsampling');
+    , /Invalid subsampling/);
     compressSync(tmpBuffer, {
       width: 10,
       height: 10,
@@ -118,14 +120,14 @@ describe("compress", () => {
     });
 
     // Stride
-    expect(() =>
+    assert.throws(() =>
       compressSync(tmpBuffer, {
         width: 10,
         height: 10,
         format: FORMAT_BGR,
         stride: -1
       })
-    ).toThrow('Source data is not long enough')
+    , /Source data is not long enough/)
     compressSync(Buffer.alloc(100 * 10 * 3), {
       width: 10,
       height: 10,
@@ -138,7 +140,7 @@ describe("compress", () => {
     let testSize = (options, target) => {
       compressSync(Buffer.alloc(target), options);
       compressSync(Buffer.alloc(target * 2), options);
-      expect(() => compressSync(Buffer.alloc(target - 1), options)).toThrow('Source data is not long enough');
+      assert.throws(() => compressSync(Buffer.alloc(target - 1), options), /Source data is not long enough/);
     };
 
     testSize(
@@ -177,21 +179,21 @@ describe("compress", () => {
       800
     );
 
-    expect(() =>
+    assert.throws(() =>
       compressSync(Buffer.alloc(0), {
         width: 20,
         height: 10,
         format: FORMAT_BGRA
       })
-    ).toThrow('Source data is not long enough');
+    , /Source data is not long enough/);
 
-    expect(() =>
+    assert.throws(() =>
       compressSync(Buffer.alloc(0), {
         width: -20,
         height: 10,
         format: FORMAT_BGRA
       })
-    ).toThrow('Source data is not long enough');
+    , /Source data is not long enough/);
   });
 
   test("check compressSync dest buffer length", () => {
@@ -202,10 +204,10 @@ describe("compress", () => {
       format: FORMAT_BGRA
     };
     compressSync(source, Buffer.alloc(10000000), options);
-    expect(() => compressSync(source, Buffer.alloc(0), options)).toThrow('Invalid destination buffer');
+    assert.throws(() => compressSync(source, Buffer.alloc(0), options), /Invalid destination buffer/);
 
-    expect(() => compressSync(source, Buffer.alloc(10), options)).toThrow('Insufficient output buffer');
-    expect(() => compressSync(source, Buffer.alloc(1000), options)).toThrow('Insufficient output buffer');
+    assert.throws(() => compressSync(source, Buffer.alloc(10), options), /Insufficient output buffer/);
+    assert.throws(() => compressSync(source, Buffer.alloc(1000), options), /Insufficient output buffer/);
   });
 
   test("check libjpeg errors throw", async () => {
@@ -215,8 +217,8 @@ describe("compress", () => {
       height: 10,
       format: FORMAT_GRAY
     };
-    expect(() => compressSync(source, options)).toThrow();
-    expect(async () => await compress(source, options).rejects).toBeTruthy();
+    assert.throws(() => compressSync(source, options));
+    await assert.rejects(compress(source, options));
   });
 
   test("check result length", async () => {
@@ -228,17 +230,17 @@ describe("compress", () => {
       format: FORMAT_BGR
     };
     const res1 = compressSync(source, dest, options);
-    expect(res1.length).toBeLessThanOrEqual(dest.length);
-    expect(res1.length).toBeGreaterThan(500);
+    assert.ok(res1.length <= dest.length);
+    assert.ok(res1.length > 500);
 
     const res2 = await compress(source, dest, options);
-    expect(res2.length).toEqual(res1.length);
+    assert.deepStrictEqual(res2.length, res1.length);
 
     const res3 = compressSync(source, options);
-    expect(res3.length).toEqual(res1.length);
+    assert.deepStrictEqual(res3.length, res1.length);
 
     const res4 = await compress(source, options);
-    expect(res4.length).toEqual(res1.length);
+    assert.deepStrictEqual(res4.length, res1.length);
   });
 
   function generateRandomData(length) {
@@ -258,16 +260,16 @@ describe("compress", () => {
     };
     const dest = Buffer.alloc(bufferSize(options));
     const res1 = compressSync(source1, dest, options);
-    expect(res1.length).toBeLessThanOrEqual(dest.length);
-    expect(res1.length).toBeGreaterThan(500);
+    assert.ok(res1.length <= dest.length);
+    assert.ok(res1.length > 500);
 
     const res2 = await compress(source1, dest, options);
-    expect(res2.length).toEqual(res1.length);
+    assert.deepStrictEqual(res2.length, res1.length);
 
     const res3 = compressSync(source1, options);
-    expect(res3.length).toEqual(res1.length);
+    assert.deepStrictEqual(res3.length, res1.length);
 
     const res4 = await compress(source1, options);
-    expect(res4.length).toEqual(res1.length);
+    assert.deepStrictEqual(res4.length, res1.length);
   });
 });
