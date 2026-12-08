@@ -44,6 +44,7 @@ export function compress(
 
 export interface DecodeOptions {
   format: Format;
+  scale?: { num: number; denom: number };
 }
 
 export interface DecompressReturn {
