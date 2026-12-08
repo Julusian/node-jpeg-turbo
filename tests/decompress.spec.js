@@ -1,4 +1,4 @@
-const { decompressSync, decompress, SAMP_444, FORMAT_BGR, FORMAT_BGRA, FORMAT_GRAY } = require("..");
+const { compressSync, decompressSync, decompress, SAMP_444, FORMAT_BGR, FORMAT_BGRA, FORMAT_GRAY } = require("..");
 const { readFileSync } = require("fs");
 const path = require("path");
 
@@ -95,5 +95,78 @@ describe("decompress", () => {
     const res5 = decompressSync(sampleJpeg1, Buffer.alloc(target * 2), options);
     expect(res5.size).toEqual(target);
     expect(res5.data.length).toEqual(target);
+  });
+
+  test("check decompressSync options: scale", () => {
+    expect(() =>
+      decompressSync(sampleJpeg1, {
+        format: FORMAT_BGR,
+        scale: { num: 1, denom: 3 }
+      })
+    ).toThrow('Invalid scale');
+    expect(() =>
+      decompressSync(sampleJpeg1, {
+        format: FORMAT_BGR,
+        scale: { num: 0, denom: 0 }
+      })
+    ).toThrow('Invalid scale');
+    expect(() =>
+      decompressSync(sampleJpeg1, {
+        format: FORMAT_BGR,
+        scale: { num: 1.5, denom: 2 }
+      })
+    ).toThrow('Invalid scale');
+    expect(() =>
+      decompressSync(sampleJpeg1, {
+        format: FORMAT_BGR,
+        scale: null
+      })
+    ).toThrow('Invalid scale');
+    expect(() =>
+      decompressSync(sampleJpeg1, {
+        format: FORMAT_BGR,
+        scale: {}
+      })
+    ).toThrow('Invalid scale');
+  });
+
+  test("check result: scale", async () => {
+    const options = {
+      format: FORMAT_BGR,
+      scale: { num: 1, denom: 4 }
+    };
+    const target = 140 * 140 * 3;
+
+    const res1 = decompressSync(sampleJpeg1, options);
+    expect(res1.width).toEqual(140);
+    expect(res1.height).toEqual(140);
+    expect(res1.data.length).toEqual(target);
+
+    const res2 = await decompress(sampleJpeg1, options);
+    expect({...res2, data: null}).toEqual({...res1, data: null});
+    expect(res2.data.toString('base64')).toEqual(res1.data.toString('base64'));
+
+    const res3 = decompressSync(sampleJpeg1, {
+      format: FORMAT_BGR,
+      scale: { num: 2, denom: 8 }
+    });
+    expect(res3.data.toString('base64')).toEqual(res1.data.toString('base64'));
+
+    const res4 = decompressSync(sampleJpeg1, Buffer.alloc(target), options);
+    expect(res4.data.length).toEqual(target);
+    expect(() => decompressSync(sampleJpeg1, Buffer.alloc(target - 1), options)).toThrow('Insufficient output buffer');
+
+    const odd = compressSync(Buffer.alloc(101 * 75 * 3), {
+      width: 101,
+      height: 75,
+      format: FORMAT_BGR
+    });
+    const res5 = decompressSync(odd, {
+      format: FORMAT_BGR,
+      scale: { num: 3, denom: 8 }
+    });
+    expect(res5.width).toEqual(38);
+    expect(res5.height).toEqual(29);
+    expect(res5.data.length).toEqual(38 * 29 * 3);
   });
 });

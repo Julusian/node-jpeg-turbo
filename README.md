@@ -180,6 +180,7 @@ Decompresses (i.e. decodes) the JPG image into raw pixel data.
 - **out** is an optional preallocated `Buffer` for the decoded image. The size of the buffer is checked, and should be at least `width * height * bytes_per_pixel` or larger. If not given, one is created for you. The only benefit of providing the `Buffer` yourself is that you can reuse the same buffer between multiple `jpg.decompressSync()` calls. Note that this can lead to issues with concurrency. See `jpg.compressSync()` for related discussion.
 - **options** is an Object with the following properties:
   - **format** Required. The desired format of the `raw` pixel data (e.g. `jpg.FORMAT_RGBA`).
+  - **scale** Optional. Decode straight to a scaled size (e.g. `{ num: 1, denom: 4 }`). Must be a multiple of 1/8, from 1/8 to 2.
   - **out** _Deprecated._ Use the `out` argument instead.
 - **Returns** An `Object` with the following properties:
   - **data** A `Buffer` with the raw pixel data.
