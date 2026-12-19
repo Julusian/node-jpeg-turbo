@@ -169,4 +169,28 @@ describe("decompress", () => {
     expect(res5.height).toEqual(29);
     expect(res5.data.length).toEqual(38 * 29 * 3);
   });
+
+  test("check result: scale up", async () => {
+    const options = {
+      format: FORMAT_BGR,
+      scale: { num: 2, denom: 1 }
+    };
+    const target = 1120 * 1120 * 3;
+
+    const res1 = decompressSync(sampleJpeg1, options);
+    expect(res1.width).toEqual(1120);
+    expect(res1.height).toEqual(1120);
+    expect(res1.size).toEqual(target);
+    expect(res1.data.length).toEqual(target);
+
+    const res2 = await decompress(sampleJpeg1, options);
+    expect({...res2, data: null}).toEqual({...res1, data: null});
+    expect(res2.data.toString('base64')).toEqual(res1.data.toString('base64'));
+
+    const res3 = decompressSync(sampleJpeg1, Buffer.alloc(target), options);
+    expect(res3.data.length).toEqual(target);
+
+    // A buffer sized for the unscaled image is too small
+    expect(() => decompressSync(sampleJpeg1, Buffer.alloc(sampleJpeg1Pixels * 3), options)).toThrow('Insufficient output buffer');
+    expect(() => decompressSync(sampleJpeg1, Buffer.alloc(target - 1), options)).toThrow('Insufficient output buffer');  });
 });
