@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.2.0](https://github.com/Julusian/node-jpeg-turbo/compare/v3.1.0...v3.2.0) (2026-12-19)
+
+
+### Features
+
+* add maxPixels option to decompress, defaulting to 268402689 (16383x16383) to protect against decompression bombs ([b988ee8](https://github.com/Julusian/node-jpeg-turbo/commit/b988ee85bd8898ea8e365b6247a092233444dca5))
+* support scaled decoding ([#71](https://github.com/Julusian/node-jpeg-turbo/issues/71)) ([fe2f770](https://github.com/Julusian/node-jpeg-turbo/commit/fe2f7708824d5ec1a9f2970c116f2cf13970057e))
+
+
+### Bug Fixes
+
+* compress and decompress reject instead of throwing synchronously ([a9bb121](https://github.com/Julusian/node-jpeg-turbo/commit/a9bb1212b28cc6971a24a5fb9a7030015359dcb1))
+* memory safety issues in compress and decompress ([b988ee8](https://github.com/Julusian/node-jpeg-turbo/commit/b988ee85bd8898ea8e365b6247a092233444dca5))
+* report the real libjpeg-turbo error when decompress header parsing fails ([c0cb55f](https://github.com/Julusian/node-jpeg-turbo/commit/c0cb55fdabc7f070a7cc597f91353bb3eb8d15fa))
+
 ## [3.1.0](https://github.com/Julusian/node-jpeg-turbo/compare/v3.0.1...v3.1.0) (2026-10-03)
 
 
