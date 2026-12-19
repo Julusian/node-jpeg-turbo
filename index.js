@@ -32,7 +32,7 @@ Object.keys(binding).forEach(function (key) {
 // Convenience wrapper for Buffer slicing.
 module.exports.compressSync = function (buffer, optionalOutBuffer, options) {
   var out = binding.compressSync(buffer, optionalOutBuffer, options);
-  return out.data.slice(0, out.size);
+  return out.data.subarray(0, out.size);
 };
 
 // Convenience wrapper for Buffer slicing.
@@ -41,13 +41,13 @@ module.exports.compress = async function (a, b, c) {
   lockBuffer(a);
   lockBuffer(b);
   const out = await binding.compress(a, b, c);
-  return out.data.slice(0, out.size);
+  return out.data.subarray(0, out.size);
 };
 
 // Convenience wrapper for Buffer slicing.
 module.exports.decompressSync = function (buffer, optionalOutBuffer, options) {
   var out = binding.decompressSync(buffer, optionalOutBuffer, options);
-  out.data = out.data.slice(0, out.size);
+  out.data = out.data.subarray(0, out.size);
   return out;
 };
 
@@ -57,6 +57,6 @@ module.exports.decompress = async function (a, b, c) {
   lockBuffer(a);
   lockBuffer(b);
   const out = await binding.decompress(a, b, c);
-  out.data = out.data.slice(0, out.size);
+  out.data = out.data.subarray(0, out.size);
   return out;
 };
