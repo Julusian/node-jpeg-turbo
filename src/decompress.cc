@@ -1,3 +1,5 @@
+#include <cmath>
+
 #include "compress.h"
 
 struct DecompressProps
@@ -30,6 +32,48 @@ std::string DoDecompress(DecompressProps &props)
   }
 
   return "";
+}
+
+bool IsPositiveUint32(double value)
+{
+  return value >= 1 && value <= UINT32_MAX && value == std::floor(value);
+}
+
+bool ParseScalingFactor(const Napi::Value &value, tjscalingfactor &scale)
+{
+  if (!value.IsObject())
+  {
+    return false;
+  }
+
+  Napi::Object obj = value.As<Napi::Object>();
+  Napi::Value num = obj.Get("num");
+  Napi::Value denom = obj.Get("denom");
+  if (!num.IsNumber() || !denom.IsNumber())
+  {
+    return false;
+  }
+
+  double nd = num.As<Napi::Number>().DoubleValue();
+  double dd = denom.As<Napi::Number>().DoubleValue();
+  if (!IsPositiveUint32(nd) || !IsPositiveUint32(dd))
+  {
+    return false;
+  }
+  uint64_t n = static_cast<uint64_t>(nd);
+  uint64_t d = static_cast<uint64_t>(dd);
+
+  int count = 0;
+  tjscalingfactor *factors = tjGetScalingFactors(&count);
+  for (int i = 0; i < count; i++)
+  {
+    if (n * factors[i].denom == d * factors[i].num)
+    {
+      scale = factors[i];
+      return true;
+    }
+  }
+  return false;
 }
 
 Napi::Object DecompressResult(const Napi::Env &env, const Napi::Buffer<unsigned char> dstBuffer, const DecompressProps &props)
@@ -134,6 +178,8 @@ Napi::Value DecompressInner(const Napi::CallbackInfo &info, bool async)
   props.srcData = srcBuffer.Data();
   props.srcLength = srcBuffer.Length();
 
+  tjscalingfactor scale = {1, 1};
+
   if (info.Length() >= offset + 2)
   {
     if (!info[offset + 1].IsObject())
@@ -150,6 +196,16 @@ Napi::Value DecompressInner(const Napi::CallbackInfo &info, bool async)
       return env.Null();
     }
     props.format = tmpFormat.As<Napi::Number>().Uint32Value();
+
+    Napi::Value tmpScale = options.Get("scale");
+    if (!tmpScale.IsUndefined())
+    {
+      if (!ParseScalingFactor(tmpScale, scale))
+      {
+        Napi::TypeError::New(env, "Invalid scale").ThrowAsJavaScriptException();
+        return env.Null();
+      }
+    }
   }
 
   // Figure out bpp from format (needed to calculate output buffer size)
@@ -195,6 +251,9 @@ Napi::Value DecompressInner(const Napi::CallbackInfo &info, bool async)
     Napi::TypeError::New(env, tjGetErrorStr()).ThrowAsJavaScriptException();
     return env.Null();
   }
+
+  props.resWidth = TJSCALED(props.resWidth, scale);
+  props.resHeight = TJSCALED(props.resHeight, scale);
 
   auto targetSize = static_cast<size_t>(props.resWidth) * props.resHeight * props.bpp;
   if (dstBuffer.IsEmpty())
