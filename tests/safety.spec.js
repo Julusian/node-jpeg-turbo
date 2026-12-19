@@ -15,7 +15,8 @@ const {
 } = require("..");
 
 const sampleJpeg1 = readFileSync(path.join(__dirname, "github_logo.jpg"));
-const is64bit = process.arch.endsWith("64");
+// libjpeg-turbo limits buffer sizes to an unsigned long, which is 32bit on Windows even in 64bit builds
+const allowsOver4GiB = process.arch.endsWith("64") && process.platform !== "win32";
 
 function randomData(length) {
   const res = Buffer.alloc(length);
@@ -70,7 +71,7 @@ describe("large images", () => {
   test("bufferSize is not truncated to 32bit", () => {
     // Previously this reported 567424, and compressing an image this size overflowed the output buffer
     const opts = { width: 46341, height: 46341, subsampling: SAMP_GRAY };
-    if (is64bit) {
+    if (allowsOver4GiB) {
       assert.ok(bufferSize(opts) > 2 ** 32);
     } else {
       assert.throws(() => bufferSize(opts), /Image too large/);
