@@ -213,6 +213,8 @@ Async versions of `jpg.compressSync()` and `jpg.decompressSync()`, which run on 
 
 The buffers you pass in are used directly from the worker thread, without being copied. To make that safe, their `ArrayBuffer`s are marked with [`markAsUntransferable()`](https://nodejs.org/api/worker_threads.html#worker_threadsmarkasuntransferableobject), so they can no longer be detached by `transfer()`, `postMessage()` or `structuredClone()`. This is permanent, as node provides no way to undo it. (Most small `Buffer`s are slices of node's internal pool, which is already marked this way.) Buffers backed by a resizable `ArrayBuffer` are rejected, as they could be shrunk while in use.
 
+On Node 22, `markAsUntransferable()` does not block `ArrayBuffer.prototype.transfer()`, so you must not call `transfer()` on these buffers until the returned `Promise` has settled.
+
 ## Thanks
 
 - https://github.com/A2K/node-jpeg-turbo-scaler

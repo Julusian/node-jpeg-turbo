@@ -1,6 +1,7 @@
 const { describe, test } = require("node:test");
 const assert = require("node:assert/strict");
 const { readFileSync } = require("fs");
+const { markAsUntransferable } = require("node:worker_threads");
 const path = require("path");
 const {
   bufferSize,
@@ -134,8 +135,20 @@ describe("decompress maxPixels", () => {
 
 describe("buffers used by async operations", () => {
   const compressOptions = { width: 64, height: 64, format: FORMAT_BGR };
-  const assertLocked = (buffer) =>
-    assert.throws(() => buffer.buffer.transfer(), /not detachable/);
+  // Before node 24, markAsUntransferable() doesn't stop ArrayBuffer.prototype.transfer(), so the lock can't be checked
+  const lockBlocksTransfer = (() => {
+    const ab = new ArrayBuffer(1);
+    markAsUntransferable(ab);
+    try {
+      ab.transfer();
+      return false;
+    } catch {
+      return true;
+    }
+  })();
+  const assertLocked = (buffer) => {
+    if (lockBlocksTransfer) assert.throws(() => buffer.buffer.transfer(), /not detachable/);
+  };
 
   // A Buffer with its own ArrayBuffer, rather than a slice of node's (already untransferable) pool
   function detachableBuffer(length) {
