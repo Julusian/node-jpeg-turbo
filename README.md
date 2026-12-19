@@ -185,7 +185,6 @@ Warnings from libjpeg-turbo, such as a truncated or slightly corrupt image, are 
   - **format** Required. The desired format of the `raw` pixel data (e.g. `jpg.FORMAT_RGBA`).
   - **scale** Optional. Decode straight to a scaled size (e.g. `{ num: 1, denom: 4 }`). Must be a multiple of 1/8, from 1/8 to 2.
   - **maxPixels** Optional. The largest image (`width * height`) that will be decoded, to protect against small files that claim huge dimensions and would otherwise allocate gigabytes of memory. This applies to both the size of the JPEG and the size of the (possibly scaled) output. Defaults to 268402689 (16383 x 16383). Set to `0` to disable the limit.
-  - **out** _Deprecated._ Use the `out` argument instead.
 - **Returns** An `Object` with the following properties:
   - **data** A `Buffer` with the raw pixel data.
   - **width** The width of the image.
